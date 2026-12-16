@@ -102,14 +102,23 @@ public:
         return root;
     }
 
-    void start(XBusClient& bus) {
+    void start(XBusClient& bus, const std::string& what) {
         XApplication::setTitle("Clock");
+        const auto open = [this](const std::string& w) {
+            if (w != "alarms" && w != "timers") return false;
+            tab_ = w == "alarms" ? 1 : 2;
+            tabs_->setSelected(tab_);
+            show();
+            return true;
+        };
+        XApplication::setOnOpen([open](const std::string& w) { (void)open(w); });
+        const bool asked = open(what);
         bus.OnBroadcast([this](const XBusMessage& m) {
             if (std::strncmp(m.service_name_, "com.freebsdx.Clock", sizeof(m.service_name_)) == 0) list();
         });
-        AppSettings::load("tab", [this](const std::string& v) {
+        AppSettings::load("tab", [this, asked](const std::string& v) {
             const int t = std::atoi(v.c_str());
-            if (t < 0 || t > 3) return;
+            if (asked || t < 0 || t > 3) return;
             tab_ = t;
             tabs_->setSelected(t);
             show();
@@ -535,11 +544,13 @@ private:
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    std::string open;                                   // --open <what>: from a notification or the search
+    for (int i = 1; i + 1 < argc; ++i) if (std::strcmp(argv[i], "--open") == 0) open = argv[i + 1];
     Clock app;
     const auto root = app.build();
-    return XApplication::Run(root, "/tmp/freebsdx.sock", false, false, [&app](XBusClient& bus) {
+    return XApplication::Run(root, "/tmp/freebsdx.sock", false, false, [&app, open](XBusClient& bus) {
         XApplication::setOnShortcut([&app](const InputMessage& e) { return app.key(e); });
-        app.start(bus);
+        app.start(bus, open);
     });
 }
