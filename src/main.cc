@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -80,7 +81,18 @@ public:
         page_->setGap(10);
         auto scroll = std::make_shared<ScrollViewWidget>(page_);
         scroll->setFlexGrow(1.0f);
-        auto root = std::make_shared<FlexColumn>(Widgets{top, scroll});
+        // Asked from another app (the Assistant): what it would set, and Allow / Don't
+        // Allow. Any app may ask, so nothing is set until Allow here.
+        asking_ = label("", 14.0f, kText);
+        asking_->setFlexGrow(1.0f);
+        ask_row_ = std::make_shared<FlexRow>(Widgets{asking_, button("Allow", [this] { answer(true); }, kBlue),
+                                                     button("Don't Allow", [this] { answer(false); })});
+        ask_row_->setPadding(0);   // 14 while shown: hidden, padding still takes room
+        ask_row_->setGap(8);
+        ask_row_->setCrossAxisAlignment(CrossAxisAlignment::Center);
+        ask_row_->setBackgroundColor(kCard);
+        ask_row_->setVisibility(false);
+        auto root = std::make_shared<FlexColumn>(Widgets{top, ask_row_, scroll});
         root->setCrossAxisAlignment(CrossAxisAlignment::Stretch);
         root->setBackgroundColor({0.08f, 0.1f, 0.14f, 1.0f});
 
@@ -105,6 +117,7 @@ public:
     void start(XBusClient& bus, const std::string& what) {
         XApplication::setTitle("Clock");
         const auto open = [this](const std::string& w) {
+            if (w.starts_with("ask:")) { asked(w); return true; }
             if (w != "alarms" && w != "timers") return false;
             tab_ = w == "alarms" ? 1 : 2;
             tabs_->setSelected(tab_);
@@ -312,8 +325,8 @@ private:
 
     // ── Alarms and timers ────────────────────────────────────────────────────
 
-    void list() {
-        XApplication::getBus()->Call("com.freebsdx.Clock", static_cast<uint32_t>(ClockOpcode::List), {}, [this](const XBusMessage& m) {
+    void list(std::function<void()> then = {}) {
+        XApplication::getBus()->Call("com.freebsdx.Clock", static_cast<uint32_t>(ClockOpcode::List), {}, [this, then = std::move(then)](const XBusMessage& m) {
             ClockReply r{};
             std::memcpy(&r, m.payload_, sizeof(r));
             const auto fd = XApplication::getBus()->takeIncomingFd();
@@ -324,6 +337,7 @@ private:
             for (auto& i : items_) i.label_[sizeof(i.label_) - 1] = '\0';
             std::stable_sort(items_.begin(), items_.end(), [](const ClockItem& a, const ClockItem& b) { return a.minute_ < b.minute_; });
             if (tab_ == 1 || tab_ == 2) show();
+            if (then) then();
         });
     }
     template <typename T>
@@ -463,6 +477,119 @@ private:
         name_->setText("");
     }
 
+    // ── Asked from another app ───────────────────────────────────────────────
+    // "ask:timer=600;label=Tea;reply=7", "ask:alarm=07:30;days=31;label=Gym;reply=8",
+    // "ask:list;reply=9". The answer goes back to the Assistant only (and only if
+    // it gave a number): "ask:answer=7:yes|no", "ask:list=9:<what's set>".
+
+    static void tell(const std::string& what) {
+        ShellLaunchRequest req{};
+        std::strncpy(req.app_id_, "com.freebsdx.assistant", sizeof(req.app_id_) - 1);
+        std::strncpy(req.file_path_, what.c_str(), sizeof(req.file_path_) - 1);
+        XApplication::getBus()->Call("com.freebsdx.Shell", static_cast<uint32_t>(ShellOpcode::LaunchWithFile),
+                                     {reinterpret_cast<const uint8_t*>(&req), sizeof(req)}, nullptr);
+    }
+    static bool number(const std::string& s) {
+        return !s.empty() && s.size() <= 9 && s.find_first_not_of("0123456789") == std::string::npos;
+    }
+    void answer(bool yes) {
+        ask_row_->setVisibility(false);
+        ask_row_->setPadding(0);
+        if (!pending_) return;
+        if (yes) pending_();
+        if (number(asker_)) tell("ask:answer=" + asker_ + (yes ? ":yes" : ":no"));
+        pending_ = nullptr;
+        asker_.clear();
+        XApplication::requestFrame();
+    }
+    // What's set, short enough to go back in one message (under 140 bytes).
+    std::string summary() const {
+        std::vector<std::string> parts;
+        for (const auto& i : items_) {
+            std::string p;
+            if (i.kind_ == ClockKind::Alarm) {
+                if (!i.on_ && !i.snoozed_ && !i.ringing_) continue;
+                p = "alarm " + words::clock(i.minute_) + " " + words::days(i.days_);
+            } else {
+                const int64_t left = i.ringing_ ? 0 : i.next_ ? i.next_ - std::time(nullptr) : i.left_;
+                if (!i.on_ && !i.ringing_ && left >= i.length_) continue;   // set up, not started
+                p = "timer " + words::left(left) + (i.ringing_ ? " ringing" : i.on_ ? " left" : " paused");
+            }
+            if (i.label_[0]) {
+                std::string l = i.label_;
+                size_t cut = std::min<size_t>(l.size(), 30);
+                while (cut < l.size() && cut && (static_cast<unsigned char>(l[cut]) & 0xC0) == 0x80) --cut;
+                p += " (" + l.substr(0, cut) + ")";
+            }
+            parts.push_back(p);
+        }
+        if (parts.empty()) return "nothing";
+        std::string out;
+        size_t shown = 0;
+        for (const auto& p : parts) {
+            if (out.size() + p.size() + 2 > 120) break;
+            out += (out.empty() ? "" : "; ") + p;
+            ++shown;
+        }
+        if (shown < parts.size()) out += "; +" + std::to_string(parts.size() - shown) + " more";
+        return out;
+    }
+    void asked(const std::string& what) {
+        std::map<std::string, std::string> f;                // what=..;key=value;...
+        std::string head;
+        for (size_t i = 4; i <= what.size();) {
+            const size_t end = std::min(what.find(';', i), what.size());
+            const std::string part = what.substr(i, end - i);
+            const size_t eq = part.find('=');
+            const std::string k = part.substr(0, eq), v = eq == std::string::npos ? "" : part.substr(eq + 1);
+            if (head.empty()) head = k;
+            f[k] = v;
+            i = end + 1;
+        }
+        const std::string reply = f["reply"];
+        if (head == "list") {                                // told, not changed: no asking
+            if (number(reply)) list([this, reply] { tell("ask:list=" + reply + ":" + summary()); });
+            return;
+        }
+        std::string doing;
+        std::function<void()> act_on;
+        ClockItem i{};
+        put(i, f["label"]);
+        const std::string named = i.label_[0] ? std::string(" (\u201c") + i.label_ + "\u201d)" : "";
+        if (head == "timer") {
+            const int seconds = std::atoi(f["timer"].c_str());
+            if (seconds < 1 || seconds > 100 * 3600 - 1 || !number(f["timer"])) return;
+            i.kind_ = ClockKind::Timer;
+            i.length_ = seconds;
+            doing = "start a " + (seconds % 60 ? words::left(seconds) : std::to_string(seconds / 60) + "-minute") + " timer" + named;
+            act_on = [this, i] { ask(ClockOpcode::Set, i, [this](const ClockReply& r) { act(r.id_, ClockAction::Start); }); };
+        } else if (head == "alarm") {
+            const auto minute = words::timeOfDay(f["alarm"]);
+            const int days = std::atoi(f["days"].c_str());
+            if (!minute || days < 0 || days > 127 || (!f["days"].empty() && !number(f["days"]))) return;
+            i.kind_ = ClockKind::Alarm;
+            i.on_ = 1;
+            i.minute_ = *minute;
+            i.days_ = static_cast<uint8_t>(days);
+            const std::string when = days ? words::days(i.days_) : std::string("once");
+            doing = "set an alarm for " + words::clock(*minute) + ", " + when + named;
+            act_on = [this, i] { ask(ClockOpcode::Set, i); };
+        } else {
+            return;
+        }
+        if (pending_ && number(asker_)) tell("ask:answer=" + asker_ + ":no");   // a new question: the one before is a no
+        pending_ = std::move(act_on);
+        asker_ = reply;
+        tab_ = head == "alarm" ? 1 : 2;
+        tabs_->setSelected(tab_);
+        show();
+        asking_->setText("Another app asks Clock to " + doing + ".");
+        ask_row_->setPadding(14);
+        ask_row_->setVisibility(true);
+        XApplication::announce("Another app asks Clock to " + doing);
+        XApplication::requestFrame();
+    }
+
     // ── Stopwatch ────────────────────────────────────────────────────────────
 
     [[nodiscard]] int64_t ran() const { return before_ + (began_ ? std::max<int64_t>(0, milliseconds() - began_) : 0); }
@@ -537,7 +664,10 @@ private:
     uint64_t card_ = 0;
     std::vector<std::pair<std::shared_ptr<TextWidget>, std::function<std::string()>>> live_;
     std::shared_ptr<FlexColumn> page_, found_;
-    std::shared_ptr<TextWidget> status_;
+    std::shared_ptr<TextWidget> status_, asking_;
+    std::shared_ptr<FlexRow> ask_row_;
+    std::function<void()> pending_;                         // what Allow sets
+    std::string asker_;                                     // its reply number
     std::shared_ptr<TextInputWidget> find_, length_, name_;
     std::shared_ptr<SegmentedControlWidget> tabs_;
 };
