@@ -8,6 +8,8 @@
 #include "shared/protocol.h"
 #include "xkit/app_settings.h"
 #include "xkit/application.h"
+#include "xkit/translator.h"
+#include "xkit/local_time.h"
 #include "xkit/overlay.h"
 #include "xkit/element.h"
 #include "xkit/theme.h"
@@ -63,7 +65,7 @@ public:
     }
 
     std::shared_ptr<Widget> build() {
-        auto tabs = std::make_shared<SegmentedControlWidget>(std::vector<std::string>{"Cities", "Alarms", "Timers", "Stopwatch"}, 0, [this](int i) {
+        auto tabs = std::make_shared<SegmentedControlWidget>(std::vector<std::string>{fbx::xkit::tr("Cities"), fbx::xkit::tr("Alarms"), fbx::xkit::tr("Timers"), fbx::xkit::tr("Stopwatch")}, 0, [this](int i) {
             tab_ = i;
             AppSettings::save("tab", std::to_string(i));
             show();
@@ -115,7 +117,7 @@ public:
     }
 
     void start(XBusClient& bus, const std::string& what) {
-        XApplication::setTitle("Clock");
+        XApplication::setTitle(fbx::xkit::tr("Clock"));
         const auto open = [this](const std::string& w) {
             if (w.starts_with("ask:")) { asked(w); return true; }
             if (w != "alarms" && w != "timers") return false;
@@ -176,13 +178,13 @@ public:
 
 private:
     static std::shared_ptr<TextWidget> label(const std::string& s, float size, Color c, uint32_t weight = 400) {
-        auto t = std::make_shared<TextWidget>(s, size);
+        auto t = std::make_shared<TextWidget>(fbx::xkit::tr(s), size);   // (in the desktop's language)
         t->setColor(c);
         t->setFontWeight(weight);
         return t;
     }
     static std::shared_ptr<ButtonWidget> button(const std::string& s, std::function<void()> f, Color back = kOff) {
-        auto b = std::make_shared<ButtonWidget>(std::make_shared<TextWidget>(s, 13.0f), std::move(f));
+        auto b = std::make_shared<ButtonWidget>(std::make_shared<TextWidget>(fbx::xkit::tr(s), 13.0f), std::move(f));
         b->setPadding(9);
         b->setBackgroundColor(back);
         b->setBorderRadius(8);
@@ -191,8 +193,8 @@ private:
     static std::shared_ptr<Widget> gap() { return std::make_shared<Spacer>(1, 1, true); }
     static std::shared_ptr<TextInputWidget> field(const std::string& hint, float w, const std::string& text = {}) {
         auto f = std::make_shared<TextInputWidget>(text);
-        f->setPlaceholder(hint);
-        f->setAccessibilityLabel(hint);
+        f->setPlaceholder(fbx::xkit::tr(hint));
+        f->setAccessibilityLabel(fbx::xkit::tr(hint));
         f->setFontSize(14.0f);
         f->setFixedSize(w * textScale(), 36.0f * textScale());
         f->setPadding(8);
@@ -216,7 +218,7 @@ private:
         return c;
     }
     static std::shared_ptr<FlexRow> line(Widgets in) { auto r = row(std::move(in), {0, 0, 0, 0}); r->setPadding(0); return r; }
-    void say(const std::string& s) { status_->setText(s); XApplication::requestFrame(); }
+    void say(const std::string& s) { status_->setText(fbx::xkit::tr(s)); XApplication::requestFrame(); }
 
     // ── What's on the page ───────────────────────────────────────────────────
 
@@ -278,8 +280,37 @@ private:
         const std::time_t t = at + offset;
         std::tm tm{};
         char s[48] = "";
+        if (::gmtime_r(&t, &tm) && fbx::xkit::korean()) return fbx::xkit::localTime(tm, "", fbx::xkit::kMonthDay | fbx::xkit::kWeekday, false);
         if (::gmtime_r(&t, &tm)) std::strftime(s, sizeof(s), "%A, %e %B", &tm);
         return s;
+    }
+    // words.h's, in the desktop's language.
+    static std::string daysShown(uint8_t d) {
+        if (!fbx::xkit::korean()) return words::days(d);
+        static const char* kNames[] = {"월", "화", "수", "목", "금", "토", "일"};
+        if (!d) return "한 번";
+        if (d == 0x7f) return "매일";
+        if (d == 0x1f) return "평일";
+        if (d == 0x60) return "주말";
+        std::string s;
+        for (int i = 0; i < 7; ++i) if (d >> i & 1) s += (s.empty() ? "" : ", ") + std::string(kNames[i]);
+        return s;
+    }
+    static std::string untilShown(int64_t seconds) {      // "7시간 20분 후"
+        if (!fbx::xkit::korean()) return words::until(seconds);
+        const int64_t m = (seconds + 59) / 60;
+        if (m <= 1) return "1분 후";
+        if (m >= 48 * 60) return std::to_string(m / 1440) + "일 후";
+        return (m >= 60 ? std::to_string(m / 60) + "시간" : "") + (m >= 60 && m % 60 ? " " : "") + (m % 60 ? std::to_string(m % 60) + "분" : "") + " 후";
+    }
+    static std::string aheadShown(int s) {
+        if (!fbx::xkit::korean()) return zones::ahead(s);
+        if (s == 0) return "같은 시간";
+        const int m = std::abs(s) / 60;
+        std::string t = s > 0 ? "+" : "−";
+        if (m / 60) t += std::to_string(m / 60) + "시간";
+        if (m % 60) t += (m / 60 ? " " : "") + std::to_string(m % 60) + "분";
+        return t;
     }
     static std::string hour(int64_t at, int offset, bool seconds) {
         const int64_t t = ((at + offset) % 86400 + 86400) % 86400;
@@ -307,7 +338,7 @@ private:
             const City& c = cities_[i];
             auto off = [z = c.zone](int64_t t) { return z.offset(t); };
             auto left = column({label(c.is.name, 16.0f, kText, 600),
-                                live(12.0f, kDim, 400, [now, off, country = c.is.country] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + zones::ahead(off(t) - here(t)); })});
+                                live(12.0f, kDim, 400, [now, off, country = c.is.country] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + aheadShown(off(t) - here(t)); })});
             auto remove = button("Remove", [this, z = c.is.zone] {
                 XApplication::post([this, z] {
                     std::erase_if(cities_, [&](const City& x) { return x.is.zone == z; });
@@ -315,7 +346,7 @@ private:
                     show();
                 });
             });
-            remove->setAccessibilityLabel("Remove " + c.is.name);
+            remove->setAccessibilityLabel(fbx::xkit::trf("Remove {0}", {c.is.name}));
             page_->addChild(row({left, gap(), live(28.0f, kText, 300, [now, off] { const auto t = now(); return hour(t, off(t), false); }), remove}));
         }
         page_->addChild(line({find_}));
@@ -366,14 +397,14 @@ private:
             none = false;
             const bool on = i.on_ || i.snoozed_ || i.ringing_;
             auto says = [i] {
-                const std::string what = std::string(words::days(i.days_)) + (i.label_[0] ? std::string("  ·  ") + i.label_ : "");
-                if (i.ringing_) return what + "  ·  ringing";
-                if (i.snoozed_) return what + "  ·  snoozed, rings again " + words::until(i.next_ - std::time(nullptr));
-                return i.on_ && i.next_ ? what + "  ·  " + words::until(i.next_ - std::time(nullptr)) : what;
+                const std::string what = daysShown(i.days_) + (i.label_[0] ? std::string("  ·  ") + i.label_ : "");
+                if (i.ringing_) return what + "  ·  " + fbx::xkit::tr("ringing");
+                if (i.snoozed_) return what + "  ·  " + fbx::xkit::trf("snoozed, rings again {0}", {untilShown(i.next_ - std::time(nullptr))});
+                return i.on_ && i.next_ ? what + "  ·  " + untilShown(i.next_ - std::time(nullptr)) : what;
             };
             auto left = column({label(words::clock(i.minute_), 34.0f, on ? kText : kDim, 300), live(12.0f, kDim, 400, says)});
             auto sw = std::make_shared<SwitchWidget>(i.on_ != 0, [this, i](bool b) { ClockItem n = i; n.on_ = b ? 1 : 0; ask(ClockOpcode::Set, n); });
-            sw->setAccessibilityLabel(words::clock(i.minute_) + " alarm");
+            sw->setAccessibilityLabel(fbx::xkit::trf("{0} alarm", {words::clock(i.minute_)}));
             Widgets w{left, gap()};
             if (i.ringing_ || i.snoozed_) w.push_back(button(i.ringing_ ? "Stop" : "Don't ring again", [this, id = i.id_] { act(id, ClockAction::Stop); }, kBlue));
             w.push_back(button("Edit", [this, i] { edit(i); }));
@@ -404,27 +435,28 @@ private:
         };
         auto when = line({button("−1 h", add(-60)), button("−5 min", add(-5)), time, button("+5 min", add(5)), button("+1 h", add(60))});
         static const char* kDays[] = {"M", "T", "W", "T", "F", "S", "S"};
+        static const char* kKoDays[] = {"월", "화", "수", "목", "금", "토", "일"};
         static const char* kNames[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
         auto days = line({});
         days->setGap(6);
-        auto said = label(words::days(i->days_), 12.0f, kDim);
+        auto said = label(daysShown(i->days_), 12.0f, kDim);
         for (int d = 0; d < 7; ++d) {
-            auto b = button(kDays[d], {});
+            auto b = button(fbx::xkit::korean() ? kKoDays[d] : kDays[d], {});
             b->setFixedSize(36.0f * textScale(), 36.0f * textScale());
             auto paint = [b = b.get(), i, d] {
                 const bool on = i->days_ >> d & 1;
                 b->setBackgroundColor(on ? kBlue : kOff);
-                b->setAccessibilityLabel(std::string(kNames[d]) + (on ? ", on" : ", off"));
+                b->setAccessibilityLabel(fbx::xkit::trf(on ? "{0}, on" : "{0}, off", {fbx::xkit::tr(kNames[d])}));
             };
             paint();
-            b->setOnPressed([i, d, paint, said] { i->days_ ^= static_cast<uint8_t>(1 << d); paint(); said->setText(words::days(i->days_)); XApplication::requestFrame(); });
+            b->setOnPressed([i, d, paint, said] { i->days_ ^= static_cast<uint8_t>(1 << d); paint(); said->setText(daysShown(i->days_)); XApplication::requestFrame(); });
             days->addChild(b);
         }
         days->addChild(std::make_shared<Spacer>(6, 1));
         days->addChild(said);
         auto save = [this, i, time, label_field, note] {
             const auto m = words::timeOfDay(time->text());
-            if (!m) { note->setText("That isn't a time. It's written like 07:30."); XApplication::requestFrame(); return; }
+            if (!m) { note->setText(fbx::xkit::tr("That isn't a time. It's written like 07:30.")); XApplication::requestFrame(); return; }
             i->minute_ = *m;
             i->on_ = 1;
             put(*i, label_field->text());
@@ -448,7 +480,7 @@ private:
             auto left = [i] { return words::left(i.ringing_ ? 0 : i.next_ ? i.next_ - std::time(nullptr) : i.left_); };
             const bool part = !i.on_ && i.left_ < i.length_;
             auto name = column({label(i.label_[0] ? i.label_ : "Timer", 15.0f, kText, 600),
-                                label(words::left(i.length_) + (i.ringing_ ? "  ·  ringing" : i.snoozed_ ? "  ·  snoozed" : part ? "  ·  paused" : ""), 12.0f, kDim)});
+                                label(words::left(i.length_) + (i.ringing_ ? "  ·  " + fbx::xkit::tr("ringing") : i.snoozed_ ? "  ·  " + fbx::xkit::tr("snoozed") : part ? "  ·  " + fbx::xkit::tr("paused") : ""), 12.0f, kDim)});
             Widgets w{name, gap(), live(30.0f, i.on_ || i.ringing_ || i.snoozed_ ? kText : kDim, 300, left)};
             if (i.ringing_ || i.snoozed_) w.push_back(button("Stop", [this, id = i.id_] { act(id, ClockAction::Stop); }, kBlue));
             else if (i.on_) w.push_back(button("Pause", [this, id = i.id_] { act(id, ClockAction::Pause); }));
@@ -458,7 +490,7 @@ private:
             page_->addChild(row(std::move(w)));
         }
         auto quick = line({label("Start one:", 13.0f, kDim)});
-        for (const int m : {1, 3, 5, 10, 15, 30, 60}) quick->addChild(button(m == 60 ? "1 h" : std::to_string(m) + " min", [this, m] { newTimer(m * 60); }));
+        for (const int m : {1, 3, 5, 10, 15, 30, 60}) quick->addChild(button(m == 60 ? fbx::xkit::tr("1 h") : fbx::xkit::trf("{0} min", {std::to_string(m)}), [this, m] { newTimer(m * 60); }));
         page_->addChild(quick);
         page_->addChild(line({length_, name_, button("Start", [this] { newTimer(); }, kBlue)}));
     }
@@ -561,7 +593,8 @@ private:
             if (seconds < 1 || seconds > 100 * 3600 - 1 || !number(f["timer"])) return;
             i.kind_ = ClockKind::Timer;
             i.length_ = seconds;
-            doing = "start a " + (seconds % 60 ? words::left(seconds) : std::to_string(seconds / 60) + "-minute") + " timer" + named;
+            doing = fbx::xkit::korean() ? (seconds % 60 ? words::left(seconds) : std::to_string(seconds / 60) + "분") + " 타이머" + named + " 시작"
+                                        : "start a " + (seconds % 60 ? words::left(seconds) : std::to_string(seconds / 60) + "-minute") + " timer" + named;
             act_on = [this, i] { ask(ClockOpcode::Set, i, [this](const ClockReply& r) { act(r.id_, ClockAction::Start); }); };
         } else if (head == "alarm") {
             const auto minute = words::timeOfDay(f["alarm"]);
@@ -572,7 +605,8 @@ private:
             i.minute_ = *minute;
             i.days_ = static_cast<uint8_t>(days);
             const std::string when = days ? words::days(i.days_) : std::string("once");
-            doing = "set an alarm for " + words::clock(*minute) + ", " + when + named;
+            doing = fbx::xkit::korean() ? (days ? daysShown(i.days_) : std::string("한 번")) + " " + words::clock(*minute) + " 알람" + named + " 맞추기"
+                                        : "set an alarm for " + words::clock(*minute) + ", " + when + named;
             act_on = [this, i] { ask(ClockOpcode::Set, i); };
         } else {
             return;
@@ -583,10 +617,10 @@ private:
         tab_ = head == "alarm" ? 1 : 2;
         tabs_->setSelected(tab_);
         show();
-        asking_->setText("Another app asks Clock to " + doing + ".");
+        asking_->setText(fbx::xkit::trf("Another app asks Clock to {0}.", {doing}));
         ask_row_->setPadding(14);
         ask_row_->setVisibility(true);
-        XApplication::announce("Another app asks Clock to " + doing);
+        XApplication::announce(fbx::xkit::trf("Another app asks Clock to {0}.", {doing}));
         XApplication::requestFrame();
     }
 
@@ -626,7 +660,7 @@ private:
         for (size_t i = 0; i < laps_.size(); ++i) best = std::min(best, laps_[i] - (i ? laps_[i - 1] : 0));
         for (size_t i = laps_.size(); i-- > 0;) {
             const int64_t took = laps_[i] - (i ? laps_[i - 1] : 0);
-            page_->addChild(row({label("Lap " + std::to_string(i + 1), 13.0f, kDim), gap(), label(took == best && laps_.size() > 1 ? "fastest" : "", 12.0f, {0.5f, 0.85f, 0.6f, 1.0f}),
+            page_->addChild(row({label(fbx::xkit::trf("Lap {0}", {std::to_string(i + 1)}), 13.0f, kDim), gap(), label(took == best && laps_.size() > 1 ? "fastest" : "", 12.0f, {0.5f, 0.85f, 0.6f, 1.0f}),
                                  label(words::lap(took), 15.0f, kText, 600), label(words::lap(laps_[i]), 13.0f, kDim)}));
         }
     }
