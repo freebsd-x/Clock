@@ -36,8 +36,8 @@ using namespace fbx::shared;
 namespace {
 
 using Widgets = std::vector<std::shared_ptr<Widget>>;
-constexpr Color kText{0.95f, 0.96f, 1.0f, 1.0f}, kDim{0.62f, 0.66f, 0.76f, 1.0f}, kCard{0.14f, 0.16f, 0.23f, 1.0f}, kField{0.16f, 0.19f, 0.26f, 1.0f},
-                kBlue{0.2f, 0.36f, 0.66f, 1.0f}, kOff{0.2f, 0.22f, 0.3f, 1.0f};
+constexpr ThemeRole kText = ThemeRole::Text, kDim = ThemeRole::TextSecondary, kCard = ThemeRole::Surface, kField = ThemeRole::Background,
+                    kBlue = ThemeRole::AccentFill, kOff = ThemeRole::SurfaceRaised;
 constexpr size_t kMostSaved = 215, kMostLaps = 99;
 
 std::string readAll(int fd) {
@@ -71,12 +71,12 @@ public:
             show();
         }, 110.0f);
         tabs_ = tabs;
-        status_ = label("", 12.0f, kDim);
+        status_ = label("", textSize(TextRole::Body), kDim);
         auto top = std::make_shared<FlexRow>(Widgets{tabs, std::make_shared<Spacer>(1, 1, true), status_});
         top->setPadding(12);
         top->setGap(12);
         top->setCrossAxisAlignment(CrossAxisAlignment::Center);
-        top->setBackgroundColor({0.1f, 0.12f, 0.18f, 1.0f});
+        top->setBackgroundColor(ThemeRole::Surface);
         page_ = std::make_shared<FlexColumn>();
         page_->setCrossAxisAlignment(CrossAxisAlignment::Stretch);
         page_->setPadding(16);
@@ -85,7 +85,7 @@ public:
         scroll->setFlexGrow(1.0f);
         // Asked from another app (the Assistant): what it would set, and Allow / Don't
         // Allow. Any app may ask, so nothing is set until Allow here.
-        asking_ = label("", 14.0f, kText);
+        asking_ = label("", textSize(TextRole::Subtitle), kText);
         asking_->setFlexGrow(1.0f);
         ask_row_ = std::make_shared<FlexRow>(Widgets{asking_, button("Allow", [this] { answer(true); }, kBlue),
                                                      button("Don't Allow", [this] { answer(false); })});
@@ -96,7 +96,7 @@ public:
         ask_row_->setVisibility(false);
         auto root = std::make_shared<FlexColumn>(Widgets{top, ask_row_, scroll});
         root->setCrossAxisAlignment(CrossAxisAlignment::Stretch);
-        root->setBackgroundColor({0.08f, 0.1f, 0.14f, 1.0f});
+        root->setBackgroundColor(ThemeRole::Background);
 
         find_ = field("Add a city", 260);
         find_->setOnChanged([this](const std::string&) { XApplication::post([this] { fillFound(); }); });
@@ -177,17 +177,17 @@ public:
     }
 
 private:
-    static std::shared_ptr<TextWidget> label(const std::string& s, float size, Color c, uint32_t weight = 400) {
+    static std::shared_ptr<TextWidget> label(const std::string& s, float size, ThemeRole c, uint32_t weight = 400) {
         auto t = std::make_shared<TextWidget>(fbx::xkit::tr(s), size);   // (in the desktop's language)
         t->setColor(c);
         t->setFontWeight(weight);
         return t;
     }
-    static std::shared_ptr<ButtonWidget> button(const std::string& s, std::function<void()> f, Color back = kOff) {
-        auto b = std::make_shared<ButtonWidget>(std::make_shared<TextWidget>(fbx::xkit::tr(s), 13.0f), std::move(f));
+    static std::shared_ptr<ButtonWidget> button(const std::string& s, std::function<void()> f, ThemeRole back = kOff) {
+        auto b = std::make_shared<ButtonWidget>(std::make_shared<TextWidget>(fbx::xkit::tr(s), textSize(TextRole::Body)), std::move(f));
         b->setPadding(9);
         b->setBackgroundColor(back);
-        b->setBorderRadius(8);
+        b->setBorderRadius(radius::control);
         return b;
     }
     static std::shared_ptr<Widget> gap() { return std::make_shared<Spacer>(1, 1, true); }
@@ -195,21 +195,21 @@ private:
         auto f = std::make_shared<TextInputWidget>(text);
         f->setPlaceholder(fbx::xkit::tr(hint));
         f->setAccessibilityLabel(fbx::xkit::tr(hint));
-        f->setFontSize(14.0f);
+        f->setFontSize(textSize(TextRole::Body));
         f->setFixedSize(w * textScale(), 36.0f * textScale());
         f->setPadding(8);
         f->setCrossAxisAlignment(CrossAxisAlignment::Center);
         f->setBackgroundColor(kField);
-        f->setBorderRadius(8);
+        f->setBorderRadius(radius::control);
         return f;
     }
-    static std::shared_ptr<FlexRow> row(Widgets in, Color back = kCard) {
+    static std::shared_ptr<FlexRow> row(Widgets in, ThemeRole back = kCard) {
         auto r = std::make_shared<FlexRow>(std::move(in));
         r->setPadding(14);
         r->setGap(10);
         r->setCrossAxisAlignment(CrossAxisAlignment::Center);
         r->setBackgroundColor(back);
-        r->setBorderRadius(10);
+        r->setBorderRadius(radius::card);
         return r;
     }
     static std::shared_ptr<FlexColumn> column(Widgets in, float space = 3) {
@@ -217,7 +217,7 @@ private:
         c->setGap(space);
         return c;
     }
-    static std::shared_ptr<FlexRow> line(Widgets in) { auto r = row(std::move(in), {0, 0, 0, 0}); r->setPadding(0); return r; }
+    static std::shared_ptr<FlexRow> line(Widgets in) { auto r = row(std::move(in)); r->setBackgroundColor(kTransparent); r->setPadding(0); return r; }
     void say(const std::string& s) { status_->setText(fbx::xkit::tr(s)); XApplication::requestFrame(); }
 
     // ── What's on the page ───────────────────────────────────────────────────
@@ -232,7 +232,7 @@ private:
         XApplication::requestFrame();
     }
     // A text that goes with the time, each frame.
-    std::shared_ptr<TextWidget> live(float size, Color c, uint32_t weight, std::function<std::string()> says) {
+    std::shared_ptr<TextWidget> live(float size, ThemeRole c, uint32_t weight, std::function<std::string()> says) {
         auto t = label(says(), size, c, weight);
         live_.emplace_back(t, std::move(says));
         return t;
@@ -321,24 +321,24 @@ private:
     void fillFound() {
         found_->clearChildren();
         for (const auto& c : zones::search(all_, find_->text(), 6)) {
-            auto b = std::make_shared<ButtonWidget>(label(c.name + ", " + c.country, 13.0f, kText), [this, z = c.zone] { XApplication::post([this, z] { addCity(z); }); });
+            auto b = std::make_shared<ButtonWidget>(label(c.name + ", " + c.country, textSize(TextRole::Body), kText), [this, z = c.zone] { XApplication::post([this, z] { addCity(z); }); });
             b->setPadding(8);
             b->setBackgroundColor(kField);
-            b->setBorderRadius(8);
+            b->setBorderRadius(radius::control);
             found_->addChild(b);
         }
         XApplication::requestFrame();
     }
     void showCities() {
         auto now = [] { return static_cast<int64_t>(std::time(nullptr)); };
-        auto big = column({label("Here", 13.0f, kDim), live(46.0f, kText, 300, [now] { const auto t = now(); return hour(t, here(t), true); }),
-                           live(13.0f, kDim, 400, [now] { const auto t = now(); return day(t, here(t)); })}, 4);
+        auto big = column({label("Here", textSize(TextRole::Body), kDim), live(46.0f, kText, 300, [now] { const auto t = now(); return hour(t, here(t), true); }),
+                           live(textSize(TextRole::Body), kDim, 400, [now] { const auto t = now(); return day(t, here(t)); })}, 4);
         page_->addChild(row({big}));
         for (size_t i = 0; i < cities_.size(); ++i) {
             const City& c = cities_[i];
             auto off = [z = c.zone](int64_t t) { return z.offset(t); };
-            auto left = column({label(c.is.name, 16.0f, kText, 600),
-                                live(12.0f, kDim, 400, [now, off, country = c.is.country] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + aheadShown(off(t) - here(t)); })});
+            auto left = column({label(c.is.name, textSize(TextRole::Subtitle), kText, 600),
+                                live(textSize(TextRole::Body), kDim, 400, [now, off, country = c.is.country] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + aheadShown(off(t) - here(t)); })});
             auto remove = button("Remove", [this, z = c.is.zone] {
                 XApplication::post([this, z] {
                     std::erase_if(cities_, [&](const City& x) { return x.is.zone == z; });
@@ -402,7 +402,7 @@ private:
                 if (i.snoozed_) return what + "  ·  " + fbx::xkit::trf("snoozed, rings again {0}", {untilShown(i.next_ - std::time(nullptr))});
                 return i.on_ && i.next_ ? what + "  ·  " + untilShown(i.next_ - std::time(nullptr)) : what;
             };
-            auto left = column({label(words::clock(i.minute_), 34.0f, on ? kText : kDim, 300), live(12.0f, kDim, 400, says)});
+            auto left = column({label(words::clock(i.minute_), 34.0f, on ? kText : kDim, 300), live(textSize(TextRole::Body), kDim, 400, says)});
             auto sw = std::make_shared<SwitchWidget>(i.on_ != 0, [this, i](bool b) { ClockItem n = i; n.on_ = b ? 1 : 0; ask(ClockOpcode::Set, n); });
             sw->setAccessibilityLabel(fbx::xkit::trf("{0} alarm", {words::clock(i.minute_)}));
             Widgets w{left, gap()};
@@ -411,7 +411,7 @@ private:
             w.push_back(sw);
             page_->addChild(row(std::move(w)));
         }
-        if (none) page_->addChild(label("There are no alarms. They ring also with this window closed and the screen locked, but not while the computer sleeps or is off.", 13.0f, kDim));
+        if (none) page_->addChild(label("There are no alarms. They ring also with this window closed and the screen locked, but not while the computer sleeps or is off.", textSize(TextRole::Body), kDim));
         page_->addChild(line({button("New Alarm", [this] {
             ClockItem i{};
             const std::time_t t = std::time(nullptr);
@@ -426,10 +426,10 @@ private:
     void edit(const ClockItem& was) {
         auto i = std::make_shared<ClockItem>(was);
         auto time = field("Time", 96, words::clock(i->minute_));
-        time->setFontSize(20.0f);
+        time->setFontSize(textSize(TextRole::Title));
         time->setAutofocus(true);
         auto label_field = field("What for (if you like)", 360, was.label_);
-        auto note = label("", 12.0f, {1.0f, 0.62f, 0.55f, 1.0f});
+        auto note = label("", textSize(TextRole::Body), ThemeRole::Danger);
         auto add = [time](int minutes) {
             return [time, minutes] { time->setText(words::clock((words::timeOfDay(time->text()).value_or(420) + minutes + 1440) % 1440)); XApplication::requestFrame(); };
         };
@@ -439,7 +439,7 @@ private:
         static const char* kNames[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
         auto days = line({});
         days->setGap(6);
-        auto said = label(daysShown(i->days_), 12.0f, kDim);
+        auto said = label(daysShown(i->days_), textSize(TextRole::Body), kDim);
         for (int d = 0; d < 7; ++d) {
             auto b = button(fbx::xkit::korean() ? kKoDays[d] : kDays[d], {});
             b->setFixedSize(36.0f * textScale(), 36.0f * textScale());
@@ -471,7 +471,7 @@ private:
         foot.push_back(gap());
         foot.push_back(button("Cancel", [this] { dropCard(); }));
         foot.push_back(button("Save", save, kBlue));
-        card({label(was.id_ ? "Alarm" : "New Alarm", 17.0f, kText, 600), when, days, label_field, note, line(std::move(foot))});
+        card({label(was.id_ ? "Alarm" : "New Alarm", textSize(TextRole::Title), kText, 600), when, days, label_field, note, line(std::move(foot))});
     }
 
     void showTimers() {
@@ -479,8 +479,8 @@ private:
             if (i.kind_ != ClockKind::Timer) continue;
             auto left = [i] { return words::left(i.ringing_ ? 0 : i.next_ ? i.next_ - std::time(nullptr) : i.left_); };
             const bool part = !i.on_ && i.left_ < i.length_;
-            auto name = column({label(i.label_[0] ? i.label_ : "Timer", 15.0f, kText, 600),
-                                label(words::left(i.length_) + (i.ringing_ ? "  ·  " + fbx::xkit::tr("ringing") : i.snoozed_ ? "  ·  " + fbx::xkit::tr("snoozed") : part ? "  ·  " + fbx::xkit::tr("paused") : ""), 12.0f, kDim)});
+            auto name = column({label(i.label_[0] ? i.label_ : "Timer", textSize(TextRole::Subtitle), kText, 600),
+                                label(words::left(i.length_) + (i.ringing_ ? "  ·  " + fbx::xkit::tr("ringing") : i.snoozed_ ? "  ·  " + fbx::xkit::tr("snoozed") : part ? "  ·  " + fbx::xkit::tr("paused") : ""), textSize(TextRole::Body), kDim)});
             Widgets w{name, gap(), live(30.0f, i.on_ || i.ringing_ || i.snoozed_ ? kText : kDim, 300, left)};
             if (i.ringing_ || i.snoozed_) w.push_back(button("Stop", [this, id = i.id_] { act(id, ClockAction::Stop); }, kBlue));
             else if (i.on_) w.push_back(button("Pause", [this, id = i.id_] { act(id, ClockAction::Pause); }));
@@ -489,7 +489,7 @@ private:
             if (!i.on_) w.push_back(button("Remove", [this, id = i.id_] { ask(ClockOpcode::Remove, ClockAct{id, {}}); }));
             page_->addChild(row(std::move(w)));
         }
-        auto quick = line({label("Start one:", 13.0f, kDim)});
+        auto quick = line({label("Start one:", textSize(TextRole::Body), kDim)});
         for (const int m : {1, 3, 5, 10, 15, 30, 60}) quick->addChild(button(m == 60 ? fbx::xkit::tr("1 h") : fbx::xkit::trf("{0} min", {std::to_string(m)}), [this, m] { newTimer(m * 60); }));
         page_->addChild(quick);
         page_->addChild(line({length_, name_, button("Start", [this] { newTimer(); }, kBlue)}));
@@ -660,8 +660,8 @@ private:
         for (size_t i = 0; i < laps_.size(); ++i) best = std::min(best, laps_[i] - (i ? laps_[i - 1] : 0));
         for (size_t i = laps_.size(); i-- > 0;) {
             const int64_t took = laps_[i] - (i ? laps_[i - 1] : 0);
-            page_->addChild(row({label(fbx::xkit::trf("Lap {0}", {std::to_string(i + 1)}), 13.0f, kDim), gap(), label(took == best && laps_.size() > 1 ? "fastest" : "", 12.0f, {0.5f, 0.85f, 0.6f, 1.0f}),
-                                 label(words::lap(took), 15.0f, kText, 600), label(words::lap(laps_[i]), 13.0f, kDim)}));
+            page_->addChild(row({label(fbx::xkit::trf("Lap {0}", {std::to_string(i + 1)}), textSize(TextRole::Body), kDim), gap(), label(took == best && laps_.size() > 1 ? "fastest" : "", textSize(TextRole::Body), ThemeRole::Success),
+                                 label(words::lap(took), textSize(TextRole::Subtitle), kText, 600), label(words::lap(laps_[i]), textSize(TextRole::Body), kDim)}));
         }
     }
 
@@ -672,8 +672,9 @@ private:
         auto c = std::make_shared<FlexColumn>(std::move(in));
         c->setGap(14);
         c->setPadding(20);
-        c->setBackgroundColor(ThemeManager::getInstance().getCurrentTheme().surface);
-        c->setBorderRadius(12);
+        c->setBackgroundColor(ThemeRole::SurfaceRaised);
+        c->setRaised(true);
+        c->setBorderRadius(radius::card);
         c->setFixedSize(460.0f * textScale(), 0);
         c->setCrossAxisAlignment(CrossAxisAlignment::Stretch);
         OverlaySpec spec;
