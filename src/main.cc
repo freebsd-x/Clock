@@ -402,7 +402,7 @@ private:
                 if (i.snoozed_) return what + "  ·  " + fbx::xkit::trf("snoozed, rings again {0}", {untilShown(i.next_ - std::time(nullptr))});
                 return i.on_ && i.next_ ? what + "  ·  " + untilShown(i.next_ - std::time(nullptr)) : what;
             };
-            auto left = column({label(words::clock(i.minute_), 34.0f, on ? kText : kDim, 300), live(textSize(TextRole::Body), kDim, 400, says)});
+            auto left = column({label(words::clock(i.minute_), textSize(TextRole::Display), on ? kText : kDim, 300), live(textSize(TextRole::Body), kDim, 400, says)});
             auto sw = std::make_shared<SwitchWidget>(i.on_ != 0, [this, i](bool b) { ClockItem n = i; n.on_ = b ? 1 : 0; ask(ClockOpcode::Set, n); });
             sw->setAccessibilityLabel(fbx::xkit::trf("{0} alarm", {words::clock(i.minute_)}));
             Widgets w{left, gap()};
