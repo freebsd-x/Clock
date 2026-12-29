@@ -7,6 +7,7 @@
 #include "zones.h"
 #include "shared/protocol.h"
 #include "xkit/app_settings.h"
+#include "xkit/clock_text.h"
 #include "xkit/application.h"
 #include "xkit/translator.h"
 #include "xkit/local_time.h"
@@ -284,6 +285,7 @@ private:
         if (::gmtime_r(&t, &tm)) std::strftime(s, sizeof(s), "%A, %e %B", &tm);
         return s;
     }
+    static std::string shownClock(int minute) { return fbx::xkit::clockText(minute, XApplication::hour12()); }   // (as the user chose: 12 or 24 hours)
     // words.h's, in the desktop's language.
     static std::string daysShown(uint8_t d) {
         if (!fbx::xkit::korean()) return words::days(d);
@@ -402,9 +404,9 @@ private:
                 if (i.snoozed_) return what + "  ·  " + fbx::xkit::trf("snoozed, rings again {0}", {untilShown(i.next_ - std::time(nullptr))});
                 return i.on_ && i.next_ ? what + "  ·  " + untilShown(i.next_ - std::time(nullptr)) : what;
             };
-            auto left = column({label(words::clock(i.minute_), textSize(TextRole::Display), on ? kText : kDim, 300), live(textSize(TextRole::Body), kDim, 400, says)});
+            auto left = column({label(shownClock(i.minute_), textSize(TextRole::Display), on ? kText : kDim, 300), live(textSize(TextRole::Body), kDim, 400, says)});
             auto sw = std::make_shared<SwitchWidget>(i.on_ != 0, [this, i](bool b) { ClockItem n = i; n.on_ = b ? 1 : 0; ask(ClockOpcode::Set, n); });
-            sw->setAccessibilityLabel(fbx::xkit::trf("{0} alarm", {words::clock(i.minute_)}));
+            sw->setAccessibilityLabel(fbx::xkit::trf("{0} alarm", {shownClock(i.minute_)}));
             Widgets w{left, gap()};
             if (i.ringing_ || i.snoozed_) w.push_back(button(i.ringing_ ? "Stop" : "Don't ring again", [this, id = i.id_] { act(id, ClockAction::Stop); }, kBlue));
             w.push_back(button("Edit", [this, i] { edit(i); }));
@@ -425,13 +427,13 @@ private:
 
     void edit(const ClockItem& was) {
         auto i = std::make_shared<ClockItem>(was);
-        auto time = field("Time", 96, words::clock(i->minute_));
+        auto time = field("Time", 132, shownClock(i->minute_));
         time->setFontSize(textSize(TextRole::Title));
         time->setAutofocus(true);
         auto label_field = field("What for (if you like)", 360, was.label_);
         auto note = label("", textSize(TextRole::Body), ThemeRole::Danger);
         auto add = [time](int minutes) {
-            return [time, minutes] { time->setText(words::clock((words::timeOfDay(time->text()).value_or(420) + minutes + 1440) % 1440)); XApplication::requestFrame(); };
+            return [time, minutes] { time->setText(shownClock((fbx::xkit::clockFrom(time->text()).value_or(420) + minutes + 1440) % 1440)); XApplication::requestFrame(); };
         };
         auto when = line({button("−1 h", add(-60)), button("−5 min", add(-5)), time, button("+5 min", add(5)), button("+1 h", add(60))});
         static const char* kDays[] = {"M", "T", "W", "T", "F", "S", "S"};
@@ -455,7 +457,7 @@ private:
         days->addChild(std::make_shared<Spacer>(6, 1));
         days->addChild(said);
         auto save = [this, i, time, label_field, note] {
-            const auto m = words::timeOfDay(time->text());
+            const auto m = fbx::xkit::clockFrom(time->text());
             if (!m) { note->setText(fbx::xkit::tr("That isn't a time. It's written like 07:30.")); XApplication::requestFrame(); return; }
             i->minute_ = *m;
             i->on_ = 1;
@@ -600,7 +602,7 @@ private:
                                         : "start a " + (seconds % 60 ? words::left(seconds) : std::to_string(seconds / 60) + "-minute") + " timer" + named;
             act_on = [this, i] { ask(ClockOpcode::Set, i, [this](const ClockReply& r) { act(r.id_, ClockAction::Start); }); };
         } else if (head == "alarm") {
-            const auto minute = words::timeOfDay(f["alarm"]);
+            const auto minute = fbx::xkit::clockFrom(f["alarm"]);
             const int days = std::atoi(f["days"].c_str());
             if (!minute || days < 0 || days > 127 || (!f["days"].empty() && !number(f["days"]))) return;
             i.kind_ = ClockKind::Alarm;

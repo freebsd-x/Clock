@@ -10,23 +10,6 @@
 
 namespace words {
 
-// "7:30", "730", "7" and "19:05" → minutes of the day.
-inline std::optional<int> timeOfDay(const std::string& s) {
-    std::string d;
-    int h = -1;
-    for (const char c : s) {
-        if (c >= '0' && c <= '9') d += c;
-        else if ((c == ':' || c == '.') && h < 0 && !d.empty() && d.size() <= 2) { h = std::stoi(d); d.clear(); }
-        else if (c != ' ') return std::nullopt;
-    }
-    int m = 0;
-    if (h >= 0) { if (d.size() != 2) return std::nullopt; m = std::stoi(d); }
-    else if (d.empty() || d.size() > 4) return std::nullopt;
-    else if (d.size() <= 2) h = std::stoi(d);
-    else { h = std::stoi(d.substr(0, d.size() - 2)); m = std::stoi(d.substr(d.size() - 2)); }
-    return h > 23 || m > 59 ? std::nullopt : std::optional(h * 60 + m);
-}
-
 // "5" is minutes, "1:30" minutes and seconds, "1:00:00" with hours → seconds.
 inline std::optional<int> span(const std::string& s) {
     std::vector<int> n;

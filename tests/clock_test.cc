@@ -103,11 +103,6 @@ TEST(Cities, ByTheirKoreanNames) {
 }
 
 TEST(Words, Typed) {
-    EXPECT_EQ(450, words::timeOfDay("7:30"));
-    EXPECT_EQ(450, words::timeOfDay(" 0730 "));
-    EXPECT_EQ(420, words::timeOfDay("7"));
-    EXPECT_EQ(1145, words::timeOfDay("19:05"));
-    for (const char* s : {"", "24:00", "7:5", "7:60", "x", "12345", ":30", "1:2:3"}) EXPECT_FALSE(words::timeOfDay(s)) << s;
     EXPECT_EQ(300, words::span("5"));
     EXPECT_EQ(90, words::span("1:30"));
     EXPECT_EQ(3600, words::span("1:00:00"));
