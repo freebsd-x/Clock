@@ -28,10 +28,16 @@ private:
     std::optional<Rule>  after_;        // after them
 };
 
-struct City { std::string zone, name, country; };
+struct City {
+    std::string zone, name, country;
+    std::string korean, korean_country;     // "": as in English
+    std::string also;                       // others it's found by: "Beijing" for Shanghai
+    [[nodiscard]] const std::string& shown(bool in_korean) const { return in_korean && !korean.empty() ? korean : name; }
+    [[nodiscard]] const std::string& shownCountry(bool in_korean) const { return in_korean && !korean_country.empty() ? korean_country : country; }
+};
 // From zone.tab, and iso3166 for the countries' names; by name.
 std::vector<City> cities(const std::string& zone_tab, const std::string& countries);
-// Those whose name or country has the words in it, the ones starting so first.
+// Those whose name or country has the words in it, in either language, the ones starting so first.
 std::vector<City> search(const std::vector<City>& all, const std::string& words, size_t most);
 
 // "+3 h", "−8 h 30 min", "same time"

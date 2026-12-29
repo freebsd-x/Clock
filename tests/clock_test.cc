@@ -1,6 +1,8 @@
+#include "../src/korean_cities.h"
 #include "../src/words.h"
 #include "../src/zones.h"
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
@@ -69,6 +71,35 @@ TEST(Cities, FoundByNameOrCountry) {
     EXPECT_EQ("America/New_York", search(all, "united", 5).at(0).zone);
     EXPECT_TRUE(search(all, "  ", 5).empty());
     EXPECT_EQ("KP", search(all, "pyong", 5).at(0).country);
+}
+
+TEST(Cities, ByTheirKoreanNames) {
+    const auto all = cities(file(kDir + "zone.tab"), file("/usr/share/misc/iso3166"));
+    if (all.empty()) GTEST_SKIP() << "no time zones here";
+    const auto first = [&](const std::string& w) { const auto f = search(all, w, 6); return f.empty() ? std::string{} : f[0].zone; };
+    EXPECT_EQ("Asia/Tokyo", first("도쿄"));
+    EXPECT_EQ("Asia/Tokyo", first("도"));
+    EXPECT_EQ("Asia/Shanghai", first("베이징"));
+    EXPECT_EQ("Asia/Shanghai", first("beijing"));
+    EXPECT_EQ("Europe/Paris", first("프랑스"));
+    EXPECT_EQ("America/New_York", first("워싱턴"));
+    EXPECT_EQ("Asia/Kabul", first("kabul"));
+    EXPECT_EQ("", first("없는도시"));
+    const auto tokyo = search(all, "tokyo", 1).at(0);
+    EXPECT_EQ("도쿄", tokyo.shown(true));
+    EXPECT_EQ("도쿄", koreanName("Asia/Tokyo"));
+    EXPECT_EQ("", koreanName("America/Nuuk"));
+    EXPECT_EQ("일본", tokyo.shownCountry(true));
+    EXPECT_EQ("Tokyo", tokyo.shown(false));
+    EXPECT_EQ("Japan", tokyo.shownCountry(false));
+    const auto nuuk = search(all, "nuuk", 1).at(0);      // (has none)
+    EXPECT_EQ("Nuuk", nuuk.shown(true));
+    EXPECT_EQ("Greenland", nuuk.shownCountry(true));
+    // Each of the list is a zone there is, once.
+    for (const auto& k : kKoreanCities) {
+        EXPECT_EQ(1, std::count_if(all.begin(), all.end(), [&](const City& c) { return c.zone == k.zone; })) << k.zone;
+        EXPECT_EQ(1, std::count_if(std::begin(kKoreanCities), std::end(kKoreanCities), [&](const KoreanCity& o) { return o.zone == k.zone; })) << k.zone;
+    }
 }
 
 TEST(Words, Typed) {

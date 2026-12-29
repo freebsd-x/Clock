@@ -1,7 +1,9 @@
 #include "zones.h"
+#include "korean_cities.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <sstream>
 
@@ -170,6 +172,11 @@ std::vector<City> cities(const std::string& tab, const std::string& countries) {
         x.country = n == names.end() ? line.substr(0, 2) : n->second;
         if (const size_t comma = x.country.find(','); comma != std::string::npos) x.country = x.country.substr(0, comma);
         if (x.country.starts_with("United Kingdom")) x.country = "United Kingdom";
+        if (const auto* k = std::find_if(std::begin(kKoreanCities), std::end(kKoreanCities), [&](const KoreanCity& c) { return c.zone == x.zone; }); k != std::end(kKoreanCities)) {
+            x.korean = k->name;
+            x.korean_country = k->country;
+            x.also = k->also;
+        }
         out.push_back(std::move(x));
     }
     std::sort(out.begin(), out.end(), [](const City& p, const City& q) { return p.name < q.name; });
@@ -183,8 +190,8 @@ std::vector<City> search(const std::vector<City>& all, const std::string& words,
     for (const bool starts : {true, false})
         for (const auto& c : all) {
             if (out.size() >= most) return out;
-            const bool begins = lower(c.name).starts_with(w);
-            if (begins == starts && (begins || lower(c.name + " " + c.country).find(w) != std::string::npos)) out.push_back(c);
+            const bool begins = lower(c.name).starts_with(w) || c.korean.starts_with(w);
+            if (begins == starts && (begins || lower(c.name + " " + c.country + " " + c.korean + " " + c.korean_country + " " + c.also).find(w) != std::string::npos)) out.push_back(c);
         }
     return out;
 }

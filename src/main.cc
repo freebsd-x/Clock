@@ -321,7 +321,7 @@ private:
     void fillFound() {
         found_->clearChildren();
         for (const auto& c : zones::search(all_, find_->text(), 6)) {
-            auto b = std::make_shared<ButtonWidget>(label(c.name + ", " + c.country, textSize(TextRole::Body), kText), [this, z = c.zone] { XApplication::post([this, z] { addCity(z); }); });
+            auto b = std::make_shared<ButtonWidget>(label(c.shown(fbx::xkit::korean()) + ", " + c.shownCountry(fbx::xkit::korean()), textSize(TextRole::Body), kText), [this, z = c.zone] { XApplication::post([this, z] { addCity(z); }); });
             b->setPadding(8);
             b->setBackgroundColor(kField);
             b->setBorderRadius(radius::control);
@@ -337,8 +337,8 @@ private:
         for (size_t i = 0; i < cities_.size(); ++i) {
             const City& c = cities_[i];
             auto off = [z = c.zone](int64_t t) { return z.offset(t); };
-            auto left = column({label(c.is.name, textSize(TextRole::Subtitle), kText, 600),
-                                live(textSize(TextRole::Body), kDim, 400, [now, off, country = c.is.country] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + aheadShown(off(t) - here(t)); })});
+            auto left = column({label(c.is.shown(fbx::xkit::korean()), textSize(TextRole::Subtitle), kText, 600),
+                                live(textSize(TextRole::Body), kDim, 400, [now, off, country = c.is.shownCountry(fbx::xkit::korean())] { const auto t = now(); return country + "  ·  " + day(t, off(t)) + "  ·  " + aheadShown(off(t) - here(t)); })});
             auto remove = button("Remove", [this, z = c.is.zone] {
                 XApplication::post([this, z] {
                     std::erase_if(cities_, [&](const City& x) { return x.is.zone == z; });
@@ -346,7 +346,7 @@ private:
                     show();
                 });
             });
-            remove->setAccessibilityLabel(fbx::xkit::trf("Remove {0}", {c.is.name}));
+            remove->setAccessibilityLabel(fbx::xkit::trf("Remove {0}", {c.is.shown(fbx::xkit::korean())}));
             page_->addChild(row({left, gap(), live(28.0f, kText, 300, [now, off] { const auto t = now(); return hour(t, off(t), false); }), remove}));
         }
         page_->addChild(line({find_}));
