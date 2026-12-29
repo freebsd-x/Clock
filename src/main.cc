@@ -479,7 +479,10 @@ private:
             if (i.kind_ != ClockKind::Timer) continue;
             auto left = [i] { return words::left(i.ringing_ ? 0 : i.next_ ? i.next_ - std::time(nullptr) : i.left_); };
             const bool part = !i.on_ && i.left_ < i.length_;
-            auto name = column({label(i.label_[0] ? i.label_ : "Timer", textSize(TextRole::Subtitle), kText, 600),
+            // (A name the user gave stays as it is: "Home" isn't the program's word.)
+            auto called = label("Timer", textSize(TextRole::Subtitle), kText, 600);
+            if (i.label_[0]) called->setText(i.label_);
+            auto name = column({called,
                                 label(words::left(i.length_) + (i.ringing_ ? "  ·  " + fbx::xkit::tr("ringing") : i.snoozed_ ? "  ·  " + fbx::xkit::tr("snoozed") : part ? "  ·  " + fbx::xkit::tr("paused") : ""), textSize(TextRole::Body), kDim)});
             Widgets w{name, gap(), live(30.0f, i.on_ || i.ringing_ || i.snoozed_ ? kText : kDim, 300, left)};
             if (i.ringing_ || i.snoozed_) w.push_back(button("Stop", [this, id = i.id_] { act(id, ClockAction::Stop); }, kBlue));
