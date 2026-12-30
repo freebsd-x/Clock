@@ -316,8 +316,8 @@ private:
     }
     static std::string hour(int64_t at, int offset, bool seconds) {
         const int64_t t = ((at + offset) % 86400 + 86400) % 86400;
-        char s[16];
-        std::snprintf(s, sizeof(s), seconds ? "%02d:%02d:%02d" : "%02d:%02d", static_cast<int>(t / 3600), static_cast<int>(t / 60 % 60), static_cast<int>(t % 60));
+        std::string s = shownClock(static_cast<int>(t / 60));       // "8:42 PM", "오후 8:42", "20:42"
+        if (seconds) s.insert(s.find(':') + 3, std::string(t % 60 < 10 ? ":0" : ":") + std::to_string(t % 60));
         return s;
     }
     void fillFound() {
@@ -610,8 +610,8 @@ private:
             i.minute_ = *minute;
             i.days_ = static_cast<uint8_t>(days);
             const std::string when = days ? words::days(i.days_) : std::string("once");
-            doing = fbx::xkit::korean() ? (days ? daysShown(i.days_) : std::string("한 번")) + " " + words::clock(*minute) + " 알람" + named + " 맞추기"
-                                        : "set an alarm for " + words::clock(*minute) + ", " + when + named;
+            doing = fbx::xkit::korean() ? (days ? daysShown(i.days_) : std::string("한 번")) + " " + shownClock(*minute) + " 알람" + named + " 맞추기"
+                                        : "set an alarm for " + shownClock(*minute) + ", " + when + named;
             act_on = [this, i] { ask(ClockOpcode::Set, i); };
         } else {
             return;
